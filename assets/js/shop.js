@@ -44,6 +44,7 @@
     $$("[data-delivery]").forEach(el => { el.textContent = deliveryText(); });
     $$("[data-shipline]").forEach(el => { el.textContent = shipLine(); });
     $$("[data-duties]").forEach(el => { el.hidden = !c.z.duties; });
+    $$("[data-subship]").forEach(el => { el.hidden = free == null; });
     $$("[data-country-select],[data-co-country]").forEach(el => { el.value = countryCode; });
     renderSelected();
     renderCart();
@@ -55,7 +56,9 @@
   let cart = store.get("cart", []).filter(i => SX.products[i.p] && plans[i.plan] && i.qty > 0);
   const saveCart = () => { store.set("cart", cart); renderCart(); renderCheckout(); };
   const subtotal = () => cart.reduce((a, i) => a + priceOf(i.plan) * i.qty, 0);
-  const shipping = () => { const z = C().z, free = freeOf(z), s = subtotal(); return !cart.length ? 0 : free != null && s >= free ? 0 : feeOf(z); };
+  // Een abonnement wordt altijd gratis verzonden in zones die gratis verzending kennen (zie config.mjs).
+  const subFree = () => freeOf(C().z) != null && cart.some(i => plans[i.plan].sub);
+  const shipping = () => { const z = C().z, free = freeOf(z), s = subtotal(); return !cart.length ? 0 : free != null && (s >= free || subFree()) ? 0 : feeOf(z); };
   const planLabel = id => plans[id].sub ? `${T.plan.sub}, ${T.cart.every}` : T.plan[id];
   function add(p, plan = "1", open = true) {
     const hit = cart.find(i => i.p === p && i.plan === plan);
@@ -82,7 +85,7 @@
     $$("[data-cart-root]").forEach(root => {
       if (!cart.length) { root.innerHTML = `<div class="cart-empty"><p>${T.cart.empty}</p><a class="btn" href="${SX.urls.home}#kies" data-close>${T.cart.emptyCta}</a></div>`; return; }
       const c = C(), free = freeOf(c.z), s = subtotal();
-      const progress = free == null ? "" : `<div class="progress"><span>${s >= free ? fill(T.cart.progressDone, { country: c.name }) : fill(T.cart.progress, { amt: money(free - s), country: c.name })}</span><div class="progress-bar"><i style="width:${Math.min(100, s / free * 100)}%"></i></div></div>`;
+      const progress = free == null ? "" : `<div class="progress"><span>${s >= free || subFree() ? fill(T.cart.progressDone, { country: c.name }) : fill(T.cart.progress, { amt: money(free - s), country: c.name })}</span><div class="progress-bar"><i style="width:${subFree() ? 100 : Math.min(100, s / free * 100)}%"></i></div></div>`;
       const others = Object.keys(SX.products).filter(p => !cart.some(i => i.p === p));
       const cross = others.length ? `<div class="cross"><p class="cross-h">${T.cart.cross}</p>${others.map(p => `<div class="cross-item"><img src="${SX.products[p].img}" alt="" width="52" height="52" loading="lazy"><span><b>${SX.products[p].name}</b><small>${money(priceOf(1))}</small></span><button type="button" class="cross-add" data-cross="${p}">${T.cart.add}</button></div>`).join("")}</div>` : "";
       root.innerHTML = `<div class="cart-scroll">${progress}${cart.map((i, x) => lineHTML(i, x, true)).join("")}${cross}</div>
