@@ -10,6 +10,7 @@
   try { localStorage.setItem("sx_lang", SX.lang); } catch { /* idem */ }
   const fill = (s, vars = {}) => Object.entries(vars).reduce((a, [k, v]) => a.split(`{${k}}`).join(v), s);
   const T = SX.t;
+  const CONSENT = "consent2"; // cookiekeuze; nieuwe sleutel zodat iedereen de nieuwe pop-up een keer ziet
   const plans = Object.fromEntries(SX.plans.map(p => [p.id, p]));
 
   // ---------- land en valuta ----------
@@ -53,23 +54,27 @@
   function setCountry(code) { countryCode = code; store.set("country", code); renderLocale(); }
 
   // ---------- winkelmand ----------
-  let cart = store.get("cart", []).filter(i => SX.products[i.p] && plans[i.plan] && i.qty > 0);
+  let cart = store.get("cart", []).filter(i => SX.products[i.p] && plans[i.plan] && i.qty > 0 && (!i.mix || (i.mix.length === plans[i.plan].bottles && i.mix.every(x => SX.products[x]))));
   const saveCart = () => { store.set("cart", cart); renderCart(); renderCheckout(); };
   const subtotal = () => cart.reduce((a, i) => a + priceOf(i.plan) * i.qty, 0);
   // Een abonnement wordt altijd gratis verzonden in zones die gratis verzending kennen (zie config.mjs).
   const subFree = () => freeOf(C().z) != null && cart.some(i => plans[i.plan].sub);
   const shipping = () => { const z = C().z, free = freeOf(z), s = subtotal(); return !cart.length ? 0 : free != null && (s >= free || subFree()) ? 0 : feeOf(z); };
   const planLabel = id => plans[id].sub ? `${T.plan.sub}, ${T.cart.every}` : T.plan[id];
-  function add(p, plan = "1", open = true) {
-    const hit = cart.find(i => i.p === p && i.plan === plan);
-    if (hit) hit.qty++; else cart.push({ p, plan, qty: 1 });
+  // mix: per flesje een product (alleen bij pakketten van 2 of 3); dezelfde mix telt als dezelfde regel
+  const mixKey = i => (i.mix || []).join("+");
+  function add(p, plan = "1", open = true, mix = null) {
+    if (mix && mix.every(x => x === p)) mix = null;
+    const item = { p, plan, qty: 1, ...(mix ? { mix } : {}) };
+    const hit = cart.find(i => i.p === p && i.plan === plan && mixKey(i) === mixKey(item));
+    if (hit) hit.qty++; else cart.push(item);
     saveCart();
-    track("add_to_cart", { item_id: p, plan, value: priceOf(plan), currency: C().cur });
+    track("add_to_cart", { item_id: mix ? mix.join("+") : p, plan, value: priceOf(plan), currency: C().cur });
     if (open) $("#cart-dialog")?.showModal();
   }
   const lineHTML = (i, idx, editable) => `<div class="line">
     <img src="${SX.products[i.p].img}" alt="" width="72" height="72" loading="lazy">
-    <div class="line-t"><b>${SX.products[i.p].name}</b><small>${planLabel(i.plan)}</small>${editable ? `<div class="qty"><button type="button" data-qty="${idx}" data-d="-1" aria-label="${T.cart.down}">&minus;</button><span>${i.qty}</span><button type="button" data-qty="${idx}" data-d="1" aria-label="${T.cart.up}">+</button></div>` : `<small> x ${i.qty}</small>`}</div>
+    <div class="line-t"><b>${i.mix ? T.cro.mixName : SX.products[i.p].name}</b><small>${planLabel(i.plan)}${i.mix ? `: ${i.mix.map(x => SX.products[x].short).join(", ")}` : ""}</small>${editable ? `<div class="qty"><button type="button" data-qty="${idx}" data-d="-1" aria-label="${T.cart.down}">&minus;</button><span>${i.qty}</span><button type="button" data-qty="${idx}" data-d="1" aria-label="${T.cart.up}">+</button></div>` : `<small> x ${i.qty}</small>`}</div>
     <div class="line-r"><span>${money(priceOf(i.plan) * i.qty)}</span>${editable ? `<button type="button" class="line-rm" data-rm="${idx}">${T.cart.remove}</button>` : ""}</div>
   </div>`;
   const totalsHTML = () => {
@@ -86,7 +91,7 @@
       if (!cart.length) { root.innerHTML = `<div class="cart-empty"><p>${T.cart.empty}</p><a class="btn" href="${SX.urls.home}#kies" data-close>${T.cart.emptyCta}</a></div>`; return; }
       const c = C(), free = freeOf(c.z), s = subtotal();
       const progress = free == null ? "" : `<div class="progress"><span>${s >= free || subFree() ? fill(T.cart.progressDone, { country: c.name }) : fill(T.cart.progress, { amt: money(free - s), country: c.name })}</span><div class="progress-bar"><i style="width:${subFree() ? 100 : Math.min(100, s / free * 100)}%"></i></div></div>`;
-      const others = Object.keys(SX.products).filter(p => !cart.some(i => i.p === p));
+      const others = Object.keys(SX.products).filter(p => !cart.some(i => i.p === p || (i.mix || []).includes(p)));
       const cross = others.length ? `<div class="cross"><p class="cross-h">${T.cart.cross}</p>${others.map(p => `<div class="cross-item"><img src="${SX.products[p].img}" alt="" width="52" height="52" loading="lazy"><span><b>${SX.products[p].name}</b><small>${money(priceOf(1))}</small></span><button type="button" class="cross-add" data-cross="${p}">${T.cart.add}</button></div>`).join("")}</div>` : "";
       root.innerHTML = `<div class="cart-scroll">${progress}${cart.map((i, x) => lineHTML(i, x, true)).join("")}${cross}</div>
         <div class="cart-foot">${totalsHTML()}<a class="btn btn-block btn-lg" href="${SX.urls.checkout}">${T.cart.checkout}</a></div>`;
@@ -116,11 +121,30 @@
     const id = selectedPlan();
     $$("[data-selected-price]").forEach(el => { el.textContent = money(priceOf(id)); });
     $$("[data-selected-label]").forEach(el => { el.textContent = planLabel(id); });
+    // abonnement naast de gekozen voorraad: prijs per flesje, vergeleken met de prijs per flesje van de huidige keuze
+    const mixBox = $("[data-mix]");
+    if (mixBox) {
+      const n = plans[id].sub ? 0 : plans[id].bottles;
+      mixBox.hidden = n < 2;
+      $$("[data-mix-row]", mixBox).forEach(r => { r.hidden = +r.dataset.mixRow > n; });
+    }
+    const nudge = $("[data-sub-nudge]");
+    if (nudge) {
+      const diff = priceOf(id) / plans[id].bottles - priceOf("sub");
+      nudge.hidden = plans[id].sub || diff < 0.005;
+      $("[data-sub-nudge-t]").textContent = fill(T.cro.subNudge, { amt: money(priceOf("sub")), save: money(diff) });
+    }
   }
   if (buy) {
     buy.addEventListener("change", renderSelected);
-    buy.addEventListener("submit", e => { e.preventDefault(); add(buy.dataset.buy, selectedPlan()); });
-    $("[data-sticky-add]")?.addEventListener("click", () => add(buy.dataset.buy, selectedPlan()));
+    $("[data-pick-sub]")?.addEventListener("click", () => { const r = buy.querySelector("input[value=sub]"); r.checked = true; r.focus(); renderSelected(); });
+    const selectedMix = () => {
+      const id = selectedPlan(), n = plans[id].sub ? 1 : plans[id].bottles;
+      if (n < 2) return null;
+      return [...Array(n)].map((_, k) => buy.querySelector(`input[name=mix${k + 1}]:checked`)?.value || buy.dataset.buy);
+    };
+    buy.addEventListener("submit", e => { e.preventDefault(); add(buy.dataset.buy, selectedPlan(), true, selectedMix()); });
+    $("[data-sticky-add]")?.addEventListener("click", () => add(buy.dataset.buy, selectedPlan(), true, selectedMix()));
     track("view_item", { item_id: buy.dataset.buy, currency: C().cur, value: priceOf("1") });
     const sticky = $("[data-sticky]"), btn = $("#add");
     if (sticky && btn && "IntersectionObserver" in window) {
@@ -322,15 +346,21 @@
   }
 
   // ---------- cookies en metingen: niets wordt gemeten zonder toestemming ----------
+  // sleutel consent2: de keuze van de oude balk telt niet meer mee, iedereen ziet de nieuwe pop-up een keer
   function track(name, params) {
-    if (store.get("consent", null) !== "yes") return;
+    if (store.get(CONSENT, null) !== "yes") return;
     (window.dataLayer = window.dataLayer || []).push({ event: name, ...params });
   }
   const banner = $("[data-cookie]");
-  if (banner) {
-    if (store.get("consent", null) == null) banner.hidden = false;
-    $$("[data-consent]", banner).forEach(b => b.addEventListener("click", () => { store.set("consent", b.dataset.consent); banner.hidden = true; }));
-    $$("[data-open-cookies]").forEach(b => b.addEventListener("click", () => { banner.hidden = false; banner.querySelector("button").focus(); }));
+  if (banner && banner.showModal) {
+    const set = $("[data-cookie-set]", banner), more = $("[data-cookie-more]", banner), ana = $("[data-cookie-ana]", banner);
+    const choose = v => { store.set(CONSENT, v); banner.close(); };
+    const openSettings = show => { set.hidden = !show; more.setAttribute("aria-expanded", String(show)); ana.checked = store.get(CONSENT, null) === "yes"; };
+    if (store.get(CONSENT, null) == null) { openSettings(false); banner.showModal(); }
+    $$("[data-consent]", banner).forEach(b => b.addEventListener("click", () => choose(b.dataset.consent)));
+    more.addEventListener("click", () => openSettings(set.hidden));
+    $("[data-consent-save]", banner).addEventListener("click", () => choose(ana.checked ? "yes" : "no"));
+    $$("[data-open-cookies]").forEach(b => b.addEventListener("click", () => { openSettings(true); banner.showModal(); }));
   }
 
   renderLocale();
