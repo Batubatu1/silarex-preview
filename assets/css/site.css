@@ -754,3 +754,20 @@ dialog.cookie::backdrop{background:rgba(16,26,46,.5)}
 .mix-opt input:focus-visible+span{outline:2px solid var(--ink);outline-offset:2px}
 .mix-opt:hover span{border-color:var(--ink-2)}
 @media (max-width:360px){.mix-row{grid-template-columns:repeat(3,minmax(0,1fr))}.mix-n{grid-column:1/-1}}
+
+/* Vergelijkingsprijzen 13-12-2026: doorgestreepte losse prijs */
+.vh{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.was{color:var(--ink-2);font-weight:400;text-decoration-thickness:1.5px;font-variant-numeric:tabular-nums}
+.plan-price .was{font-size:.85rem;line-height:1.2}
+.deals{margin-top:40px}
+.deals-h{font-size:1.25rem;margin-bottom:14px}
+.deals-list{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.deal{display:grid;gap:4px;align-content:start;padding:18px 20px;border:1px solid var(--line);border-radius:var(--r-lg);background:var(--white)}
+.deal-best{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+.deal-name{font-size:1.05rem}
+.deal-tag{font-style:normal;font-weight:800;font-size:.8rem;color:var(--ok)}
+.deal-price{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 10px;margin-top:4px}
+.deal-price b{font-family:var(--display);font-size:1.6rem;font-weight:600;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.deal-save{color:var(--ok);font-weight:800;font-size:.92rem}
+.deal-note{color:var(--ink-2);font-size:.92rem}
+@media (max-width:700px){.deals-list{grid-template-columns:1fr}}

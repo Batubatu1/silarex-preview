@@ -39,6 +39,7 @@
     $$("[data-price]").forEach(el => { el.textContent = money(priceOf(el.dataset.price)); });
     $$("[data-perday]").forEach(el => { el.textContent = money(perDay(el.dataset.perday)); });
     $$("[data-perday-text]").forEach(el => { el.textContent = fill(T.plan.perDay, { amt: money(perDay(el.dataset.perdayText)) }); });
+    $$("[data-was]").forEach(el => { el.textContent = money(priceOf(el.dataset.was) + saving(el.dataset.was)); });
     $$("[data-save]").forEach(el => { el.textContent = fill(T.plan.save, { amt: money(saving(el.dataset.save)) }); });
     $$("[data-country-label]").forEach(el => { el.textContent = `${c.name}, ${c.cur}`; });
     $$("[data-util]").forEach(el => { el.textContent = free != null ? fill(T.util.free, { country: c.name, amt: money(free) }) : fill(T.util.ship, { country: c.name }); });
