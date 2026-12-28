@@ -37,7 +37,6 @@
   function renderLocale() {
     const c = C(), free = freeOf(c.z);
     $$("[data-price]").forEach(el => { el.textContent = money(priceOf(el.dataset.price)); });
-    $$("[data-perday]").forEach(el => { el.textContent = money(perDay(el.dataset.perday)); });
     $$("[data-perday-text]").forEach(el => { el.textContent = fill(T.plan.perDay, { amt: money(perDay(el.dataset.perdayText)) }); });
     $$("[data-was]").forEach(el => { el.textContent = money(priceOf(el.dataset.was) + saving(el.dataset.was)); });
     $$("[data-save]").forEach(el => { el.textContent = fill(T.plan.save, { amt: money(saving(el.dataset.save)) }); });
@@ -52,7 +51,57 @@
     renderCart();
     renderCheckout();
   }
-  function setCountry(code) { countryCode = code; store.set("country", code); renderLocale(); }
+  function setCountry(code) { countryCode = code; store.set("country", code); renderLocale(); applyBrand(); }
+
+  // ---------- productnaam per leverland ----------
+  // In Turkije heet het product anders (zie BRAND in config.mjs). Alle zichtbare tekst en de attributen hieronder wisselen mee,
+  // ook tekst die later verschijnt (winkelmand, afrekenen). Het origineel wordt bewaard zodat terugschakelen altijd klopt.
+  const BRAND_ATTRS = ["alt", "aria-label", "title", "placeholder"];
+  const brandOrig = new WeakMap(), brandSet = new WeakMap();
+  const brandForms = () => (SX.brand && SX.brand.byCountry[countryCode] || {}).forms || null;
+  const brandText = (s, forms) => forms ? forms.reduce((a, [from, to]) => a.split(from).join(to), s) : s;
+  function brandNode(n, forms) {
+    if (n.nodeType === 3) {
+      if (brandSet.get(n) !== n.data) brandOrig.set(n, n.data);
+      const o = brandOrig.get(n);
+      if (!o.includes(SX.brand.default)) return;
+      const v = brandText(o, forms);
+      brandSet.set(n, v);
+      if (n.data !== v) n.data = v;
+    } else if (n.nodeType === 1) {
+      if (n.closest("script,style,noscript")) return;
+      for (const a of BRAND_ATTRS) {
+        if (!n.hasAttribute(a)) continue;
+        const key = "brandOrig_" + a.replace("-", "_"), cur = n.getAttribute(a);
+        if (n.dataset[key + "Set"] !== cur) { if (!cur.includes(SX.brand.default)) continue; n.dataset[key] = cur; }
+        const v = brandText(n.dataset[key], forms);
+        n.dataset[key + "Set"] = v;
+        if (cur !== v) n.setAttribute(a, v);
+      }
+    }
+  }
+  function brandTree(root, forms) {
+    if (root.nodeType !== 1) return brandNode(root, forms);
+    const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, { acceptNode: n => n.nodeType === 1 && /^(SCRIPT|STYLE|NOSCRIPT)$/.test(n.tagName) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT });
+    brandNode(root, forms);
+    while (w.nextNode()) brandNode(w.currentNode, forms);
+  }
+  let brandTitle = document.title;
+  function applyBrand() {
+    if (!SX.brand) return;
+    const forms = brandForms();
+    brandTree(document.body, forms);
+    document.title = brandText(brandTitle, forms);
+    document.documentElement.dataset.brand = forms ? SX.brand.byCountry[countryCode].name : SX.brand.default;
+  }
+  if (SX.brand) new MutationObserver(ms => {
+    const forms = brandForms();
+    for (const m of ms) {
+      if (m.type === "characterData") brandNode(m.target, forms);
+      else if (m.type === "attributes") brandNode(m.target, forms);
+      else m.addedNodes.forEach(n => brandTree(n, forms));
+    }
+  }).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: BRAND_ATTRS });
 
   // ---------- winkelmand ----------
   let cart = store.get("cart", []).filter(i => SX.products[i.p] && plans[i.plan] && i.qty > 0 && (!i.mix || (i.mix.length === plans[i.plan].bottles && i.mix.every(x => SX.products[x]))));
@@ -365,4 +414,5 @@
   }
 
   renderLocale();
+  applyBrand();
 })();
